@@ -1,6 +1,6 @@
 from decimal import Decimal
 from typing import Annotated,Literal,Union
-from pydantic import BaseModel,ConfigDict,Field,StringConstraints,TypeAdapter
+from pydantic import BaseModel,ConfigDict,Field,StringConstraints,TypeAdapter,model_validator
 from app.schemas.trading import Amount,Currency
 
 Note=Annotated[str,StringConstraints(strip_whitespace=True,min_length=1,max_length=2000)]
@@ -50,6 +50,20 @@ class WalletAction(Action):
     network:str=Field(min_length=1,max_length=64)
     address:str=Field(min_length=1,max_length=256)
     is_active:bool=True
+    @model_validator(mode='after')
+    def validate_destination(self):
+        networks={
+            'BTC':{'BITCOIN','BTC'}, 'ETH':{'ERC20','ARBITRUM','OPTIMISM','BASE'},
+            'USDT':{'TRC20','ERC20','BEP20','POLYGON','SOLANA'},
+            'USDC':{'ERC20','TRC20','BEP20','POLYGON','SOLANA'},
+            'BNB':{'BEP20'}, 'XRP':{'XRP LEDGER','XRP'},
+            'SOL':{'SOLANA'}, 'TRX':{'TRC20'}, 'DOGE':{'DOGECOIN','DOGE'},
+        }
+        if self.network not in networks.get(self.currency,set()):
+            raise ValueError('Network is not supported for this currency')
+        if self.address != self.address.strip() or any(char.isspace() or ord(char)<32 for char in self.address):
+            raise ValueError('Wallet address contains whitespace or control characters')
+        return self
 class WalletDeleteAction(Action):
     action:Literal['deposit_wallet_delete']
     wallet_id:int=Field(gt=0)
