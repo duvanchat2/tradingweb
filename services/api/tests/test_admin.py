@@ -232,7 +232,7 @@ def test_manual_movements_list_is_office_scoped_and_reflects_corrections(client,
            'amount':'12','operation':'credit','note':'Synthetic manual credit'}
     assert post(client,entry,'manual-list-credit').status_code==200
     rows=client.get('/api/admin/manual-movements').json()['items']
-    row=next(item for item in rows if item['note']=='Synthetic manual credit')
+    row=next(item for item in rows if item['staff_note']=='Synthetic manual credit')
     assert row['user_id']==user.id and row['network']=='TRC20'
     assert Decimal(row['effective_amount'])==Decimal('12')
     assert post(client,{'action':'credit_correct','transaction_id':row['id'],
