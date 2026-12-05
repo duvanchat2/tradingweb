@@ -12,7 +12,7 @@ cd infra
 docker compose up -d --build --wait
 ```
 
-Tras la preparación inicial de `.env`, `docker compose up` inicia los seis servicios, aplica Alembic y ejecuta el seed automáticamente. No se requiere PostgreSQL, Redis, Python ni Node instalados en el host para ejecutar el stack. El generador no sobrescribe un `.env` existente. Las claves nunca se incorporan a imágenes ni commits.
+Tras la preparación inicial de `.env`, `docker compose up` inicia los seis servicios y aplica Alembic. El seed de cuentas de prueba se ejecuta únicamente de forma explícita con `docker compose -f infra/docker-compose.yml exec -T api python -m app.seed`; no se ejecuta en cada arranque del API. No se requiere PostgreSQL, Redis, Python ni Node instalados en el host para ejecutar el stack. El generador no sobrescribe un `.env` existente. Las claves nunca se incorporan a imágenes ni commits.
 
 - API: http://127.0.0.1:8000/docs; estado: http://127.0.0.1:8000/healthz.
 - Caddy: puerto local 8080. Añadir `127.0.0.1 tradingweb.local api.tradingweb.local admin.tradingweb.local` al archivo hosts del equipo para navegar a `http://tradingweb.local:8080/app` y `http://admin.tradingweb.local:8080/admin`.

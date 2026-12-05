@@ -255,7 +255,7 @@ def test_manual_correction_rejects_unrelated_transaction(client,db,admin):
     assert response.status_code==422
 
 def test_wallet_save_edit_delete_and_idempotency(client,db,admin):
-    body={'action':'deposit_wallet_save','wallet_id':0,'label':'Demo wallet','currency':'USDT','network':'DEMO','address':'synthetic','is_active':True}
+    body={'action':'deposit_wallet_save','wallet_id':0,'label':'Demo wallet','currency':'USDT','network':'TRC20','address':'synthetic','is_active':True}
     r=post(client,body);assert r.status_code==200,r.text
     wallet_id=r.json()['entity_id']
     assert post(client,body).json()['replayed']
@@ -374,7 +374,7 @@ def test_users_filters_pagination_profiles_and_scope(client,db,admin):
     {'action':'stake_review','position_id':1,'decision':'approved'},
     {'action':'credit','user':1,'currency':'USDT','network':'DEMO','amount':'1','operation':'credit','note':'Demo'},
     {'action':'credit_correct','transaction_id':1,'amount':'1','note':'Demo'},
-    {'action':'deposit_wallet_save','wallet_id':0,'label':'Demo','currency':'USDT','network':'DEMO','address':'synthetic','is_active':True},
+    {'action':'deposit_wallet_save','wallet_id':0,'label':'Demo','currency':'USDT','network':'TRC20','address':'synthetic','is_active':True},
     {'action':'deposit_wallet_delete','wallet_id':1},
     {'action':'send_notification','scope':'all','title':'Demo','type':'info','body':'Internal'}])
 def test_every_admin_action_denies_client(client,admin,action):

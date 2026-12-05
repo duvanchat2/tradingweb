@@ -20,6 +20,21 @@ router = APIRouter(prefix='/api/auth', tags=['auth'])
 bearer = HTTPBearer(auto_error=False)
 CURRENCIES = ('BTC','ETH','USDT','USDC','BNB','XRP','SOL','TRX','DOGE')
 
+def client_ip(request: Request) -> str:
+    # Uvicorn resolves forwarding headers only from configured trusted proxies.
+    # Never trust a caller-supplied X-Forwarded-For header here.
+    return request.client.host if request.client else 'unknown'
+
+def enforce_rate_limit(cache: Redis, key: str, limit: int, window_seconds: int) -> None:
+    count = cache.incr(key)
+    if count == 1:
+        cache.expire(key, window_seconds)
+    if count > limit:
+        raise HTTPException(429, 'Too many attempts; try again later')
+
+def account_key(email: str) -> str:
+    return hashlib.sha256(email.lower().encode()).hexdigest()
+
 @lru_cache
 def get_redis(): return Redis.from_url(get_settings().redis_url, decode_responses=True)
 DB = Annotated[Session, Depends(get_db)]
@@ -89,7 +104,9 @@ def current_registration_code(office: Office, day: date | None = None) -> str:
     return ''.join(chr(ord('A') + value % 26) for value in digest[:3]) + ''.join(str(value % 10) for value in digest[3:6])
 
 @router.post('/register', response_model=UserOut, status_code=201)
-def register(body: Registration, db: DB):
+def register(body: Registration, request: Request, db: DB, cache: Cache):
+    enforce_rate_limit(cache, 'registration:ip:'+client_ip(request), 12, 3600)
+    enforce_rate_limit(cache, 'registration:email:'+account_key(body.email), 5, 3600)
     office = None
     code = body.registration_code.upper()
     office = next((candidate for candidate in db.scalars(select(Office).where(Office.is_active.is_(True))).all()
@@ -111,15 +128,13 @@ def register(body: Registration, db: DB):
 
 @router.post('/login', response_model=Tokens)
 def login(body: Credentials, request: Request, db: DB, cache: Cache):
-    key = 'login-attempts:'+(request.client.host if request.client else 'unknown')
-    count = cache.incr(key)
-    if count == 1: cache.expire(key, 60)
-    if count > 20: raise HTTPException(429, 'Try again in one minute')
+    enforce_rate_limit(cache, 'login:ip:'+client_ip(request), 120, 60)
+    enforce_rate_limit(cache, 'login:email:'+account_key(body.email), 12, 600)
     user = db.scalar(select(User).where(User.email == body.email))
     if not user or not verify_password(body.password, user.password_hash) or not user.is_active:
         raise HTTPException(401, 'Invalid credentials')
     user.last_login_at = datetime.now(timezone.utc)
-    user.last_login_ip = request.client.host if request.client else None
+    user.last_login_ip = client_ip(request)
     db.add(AuditLog(actor_id=user.id, action='auth.login', entity='users', entity_id=user.id, ip=user.last_login_ip))
     db.commit()
     return issue_pair(user, cache, request=request)
