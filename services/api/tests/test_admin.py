@@ -255,7 +255,7 @@ def test_manual_correction_rejects_unrelated_transaction(client,db,admin):
     assert response.status_code==422
 
 def test_wallet_save_edit_delete_and_idempotency(client,db,admin):
-    body={'action':'deposit_wallet_save','wallet_id':0,'label':'Demo wallet','currency':'USDT','network':'TRC20','address':'synthetic','is_active':True}
+    body={'action':'deposit_wallet_save','wallet_id':0,'label':'Demo wallet','currency':'USDT','network':'TRC20','address':'TJRabPrwbZy45sbavfcjinPJC18kjpRTv8','is_active':True}
     r=post(client,body);assert r.status_code==200,r.text
     wallet_id=r.json()['entity_id']
     assert post(client,body).json()['replayed']
@@ -270,13 +270,13 @@ def test_wallet_save_edit_delete_and_idempotency(client,db,admin):
 def test_deposit_wallet_is_bound_to_staff_office_and_visible_only_to_its_clients(client,db,admin):
     user,other,_,staff=admin
     body={'action':'deposit_wallet_save','wallet_id':0,'label':'Office 11 USDT',
-          'currency':'USDT','network':'TRC20','address':'office-11-synthetic','is_active':True}
+          'currency':'USDT','network':'TRC20','address':'TJRabPrwbZy45sbavfcjinPJC18kjpRTv8','is_active':True}
     response=post(client,body,'office-wallet-11')
     assert response.status_code==200,response.text
     wallet_id=response.json()['entity_id']
     assert db.get(DepositWallet,wallet_id).office_id==staff.office_id
     app.dependency_overrides[current_user]=lambda:user
-    assert [wallet['address'] for wallet in client.get('/api/payments/deposit-wallets').json()]==['office-11-synthetic']
+    assert [wallet['address'] for wallet in client.get('/api/payments/deposit-wallets').json()]==['TJRabPrwbZy45sbavfcjinPJC18kjpRTv8']
     app.dependency_overrides[current_user]=lambda:other
     assert client.get('/api/payments/deposit-wallets').json()==[]
 
@@ -286,7 +286,7 @@ def test_staff_cannot_edit_or_list_another_office_wallet(client,db,admin):
     db.add(foreign);db.commit()
     assert client.get('/api/admin/deposit-wallets').json()['items']==[]
     body={'action':'deposit_wallet_save','wallet_id':foreign.id,'office_id':staff.office_id,
-          'label':'Hijacked','currency':'ETH','network':'ERC20','address':'new-address','is_active':True}
+          'label':'Hijacked','currency':'ETH','network':'ERC20','address':'0x'+'a'*40,'is_active':True}
     assert post(client,body,'foreign-wallet-edit').status_code in (403,404)
     assert post(client,{'action':'deposit_wallet_delete','wallet_id':foreign.id},'foreign-wallet-delete').status_code in (403,404)
     db.expire_all();assert db.get(DepositWallet,foreign.id).address=='foreign-synthetic'
@@ -299,10 +299,10 @@ def test_unassigned_legacy_wallet_is_hidden_until_superworker_assigns_it(client,
     assert client.get('/api/payments/deposit-wallets').json()==[]
     app.dependency_overrides[current_user]=lambda:owner
     update={'action':'deposit_wallet_save','wallet_id':legacy.id,'office_id':11,
-            'label':'Assigned','currency':'BTC','network':'BTC','address':'office-11-btc','is_active':True}
+            'label':'Assigned','currency':'BTC','network':'BTC','address':'1BoatSLRHtKNngkdXEeobR76b53LETtpyT','is_active':True}
     assert post(client,update,'assign-legacy-wallet').status_code==200
     app.dependency_overrides[current_user]=lambda:user
-    assert [wallet['address'] for wallet in client.get('/api/payments/deposit-wallets').json()]==['office-11-btc']
+    assert [wallet['address'] for wallet in client.get('/api/payments/deposit-wallets').json()]==['1BoatSLRHtKNngkdXEeobR76b53LETtpyT']
 
 def test_superworker_must_select_an_office_for_new_wallet(client,admin):
     _,_,owner,_=admin
@@ -314,11 +314,17 @@ def test_superworker_must_select_an_office_for_new_wallet(client,admin):
 def test_office_wallet_cannot_be_spoofed_or_duplicated(client,db,admin):
     _,_,_,staff=admin
     body={'action':'deposit_wallet_save','wallet_id':0,'label':'USDT',
-          'currency':'USDT','network':'TRC20','address':'synthetic-address','is_active':True}
+          'currency':'USDT','network':'TRC20','address':'TJRabPrwbZy45sbavfcjinPJC18kjpRTv8','is_active':True}
     assert post(client,{**body,'office_id':22},'spoof-office').status_code==403
     assert post(client,body,'first-office-address').status_code==200
-    assert post(client,{**body,'address':'second-synthetic-address'},'duplicate-office-address').status_code==409
+    assert post(client,{**body,'address':'TDp4x8kCJ6aHz8wnqZgkaVQAm2ajH1og3L'},'duplicate-office-address').status_code==409
     assert db.scalar(select(func.count(DepositWallet.id)).where(DepositWallet.office_id==staff.office_id))==1
+
+def test_new_wallet_rejects_wrong_chain_address(client,db,admin):
+    body={'action':'deposit_wallet_save','wallet_id':0,'label':'Wrong chain','currency':'USDT',
+          'network':'TRC20','address':'0x'+'a'*40,'is_active':True}
+    assert post(client,body,'wrong-chain-wallet').status_code==422
+    assert db.scalar(select(func.count(DepositWallet.id)))==0
 
 def test_notification_scoping_filter_and_retry(client,db,admin):
     user,other,owner,staff=admin

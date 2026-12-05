@@ -184,6 +184,10 @@ def apply(db,actor,body):
                 DepositWallet.currency==body.currency,DepositWallet.network==body.network,
                 DepositWallet.id!=(wallet.id if wallet else 0)))
             if duplicate:raise HTTPException(409,'This office already has an address for that currency and network; edit it')
+            if wallet is None or wallet.address != body.address or wallet.network != body.network:
+                from app.core.wallet_address import valid_deposit_address
+                if not valid_deposit_address(body.network, body.address):
+                    raise HTTPException(422,'Address is invalid for the selected network')
             if wallet is None:wallet=DepositWallet();db.add(wallet)
             wallet.office_id=office_id
             for field in ('label','currency','network','address','is_active'):setattr(wallet,field,getattr(body,field))

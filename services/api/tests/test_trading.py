@@ -97,6 +97,23 @@ def test_swap_price_fee_and_ledger(client,db,funded):
     assert len(client.get('/api/swaps').json())==1
     assert_balanced(db)
 
+def test_pending_requests_share_one_currency_reservation(client,db,funded):
+    user,_,_=funded
+    first=client.post('/api/swaps',json={'from_currency':'USDT','to_currency':'ETH','amount':'600'})
+    assert first.status_code==201,first.text
+    stake_plan=plan(db)
+    blocked_stake=client.post('/api/stake/positions',json={'plan_id':stake_plan.id,'amount':'500'})
+    assert blocked_stake.status_code==422
+    blocked_withdrawal=client.post('/api/payments/withdrawal-request',json={
+        'currency':'USDT','amount':'500','network':'TRC20','destination_address':'TTestOnlyAddress123456789',
+    })
+    assert blocked_withdrawal.status_code==422
+    allowed=client.post('/api/stake/positions',json={'plan_id':stake_plan.id,'amount':'300'})
+    assert allowed.status_code==201,allowed.text
+    blocked_swap=client.post('/api/swaps',json={'from_currency':'USDT','to_currency':'BTC','amount':'101'})
+    assert blocked_swap.status_code==422
+    assert balance(db,user,'USDT')==1000
+
 @pytest.mark.parametrize('source,target',[('USDT','USDC'),('USDC','USDT')])
 def test_stablecoin_swaps_are_allowed(client,db,funded,source,target):
     user,_,_=funded
