@@ -18,7 +18,7 @@ const paths: Record<string, ReactNode> = {
   chats: <><path d="M20 11a7 7 0 0 1-7 7H8l-4 3v-6a7 7 0 1 1 16-4Z"/><path d="M8 10h8m-8 3h5"/></>,
   tickets: <><path d="M4 5h16v5a2 2 0 0 0 0 4v5H4v-5a2 2 0 0 0 0-4V5Z"/><path d="M12 5v14"/></>,
   help: <><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2m0 3h.01"/></>,
-  ranking: <path d="M3 21h18M5 21v-7h4v7m2 0V9h4v12m2 0V4h4v17"/>,
+  ranking: <><path d="M7 4h10v4a5 5 0 0 1-10 0V4ZM7 6H4v2a4 4 0 0 0 4 4m9-6h3v2a4 4 0 0 1-4 4M12 13v4m-4 4h8m-7-4h6v4H9z"/></>,
   menu: <path d="M4 7h16M4 12h16M4 17h16"/>,
   close: <path d="M5 5l14 14M19 5 5 19"/>,
   logout: <><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M15 8l4 4-4 4m4-4H9"/></>,

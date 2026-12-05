@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
+from datetime import datetime, timezone
 import pytest
 from sqlalchemy import select,func
 from sqlalchemy.orm import sessionmaker
@@ -462,6 +463,41 @@ def test_scoped_reads_and_production_audit(client,db,admin):
     assert data['tickets_open']==1
     assert client.get('/api/admin/production?from=2026-12-01&to=2026-01-01').status_code==422
     assert db.scalar(select(func.count(AuditLog.id)).where(AuditLog.action=='admin.read'))>=3
+
+def test_office_ranking_counts_staff_activity_and_excludes_other_offices(client,db,admin):
+    user,other,_,staff=admin
+    outsider=User(email='outside-staff@example.com',full_name='Other staff',role='staff',office_id=22,password_hash='unused')
+    db.add(outsider);db.flush()
+    now=datetime.now(timezone.utc)
+    db.add_all([
+        PaymentRequest(user_id=user.id,currency='USDT',amount_requested=Decimal('10'),
+                       amount_approved=Decimal('10'),method='simulated-deposit',status='approved',
+                       ledger_resolution='credited',reviewer_id=staff.id,reviewed_at=now),
+        Swap(user_id=user.id,from_currency='USDT',to_currency='BTC',from_amount=Decimal('10'),
+             to_amount=Decimal('0.0001'),rate=Decimal('0.00001'),fee=Decimal('0.01'),
+             status='approved',reviewer_id=staff.id,reviewed_at=now),
+        KYCDocument(user_id=user.id,doc_type='id_front',file_path='synthetic',status='approved',
+                    reviewer_id=staff.id,reviewed_at=now),
+        PaymentRequest(user_id=other.id,currency='USDT',amount_requested=Decimal('10'),
+                       amount_approved=Decimal('10'),method='simulated-deposit',status='approved',
+                       ledger_resolution='credited',reviewer_id=outsider.id,reviewed_at=now),
+    ])
+    ticket=Ticket(user_id=user.id,subject='Synthetic support',status='answered')
+    db.add(ticket);db.flush()
+    db.add(TicketMessage(ticket_id=ticket.id,sender_id=staff.id,body='Resolved'))
+    db.commit()
+    response=client.get('/api/admin/ranking?from=2026-01-01&to=2027-01-01')
+    assert response.status_code==200,response.text
+    result=response.json()
+    assert result['office']['id']==11
+    assert len(result['items'])==1
+    assert result['items'][0]['staff_id']==staff.id
+    assert result['items'][0]['resources_processed']==2
+    assert result['items'][0]['tickets_closed']==1
+    assert result['items'][0]['decisions']==3
+    assert result['items'][0]['quality_percent']==100
+    assert client.get('/api/admin/ranking?office_id=22').status_code==403
+    assert client.get('/api/admin/ranking?from=2027-01-01&to=2026-01-01').status_code==422
 
 def test_nested_payment_payload_and_unknown_fields(client,db,admin):
     user,_,_,_=admin;p=deposit(db,user)
