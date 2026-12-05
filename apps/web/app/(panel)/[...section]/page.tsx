@@ -85,9 +85,10 @@ async function transactions() {
 }
 
 async function payments(csrf: string) {
-  const [requests, methodData] = await Promise.all([clientGet('/api/payments/requests'), clientGet('/api/payments/methods')]);
+  const [requests, methodData, account] = await Promise.all([clientGet('/api/payments/requests'), clientGet('/api/payments/methods'), clientGet('/api/account')]);
   const methods = methodData.items || [];
-  return <Shell title="Depositar / Retirar" subtitle="Gestiona métodos de pago, depósitos y retiros con un flujo claro y seguro."><section className="operation-hero payment-hero"><PanelIcon name="payments"/><div><h2>Pagos y transferencias</h2><p>Gestiona métodos de pago, depósitos y retiros con un flujo claro y seguro.</p></div><span className="hero-chip">Mín. retiro ~$20</span><span className="hero-chip">USDT · USDC · BNB · BTC</span></section><PaymentsWorkspace csrf={csrf} methods={methods} requests={requests.items || []}/></Shell>;
+  const balances = Object.fromEntries(account.accounts.filter((row:R)=>row.type==='main').map((row:R)=>[row.currency, Number(row.balance||0)]));
+  return <Shell title="Depositar / Retirar" subtitle="Gestiona métodos de pago, depósitos y retiros con un flujo claro y seguro."><section className="operation-hero payment-hero"><PanelIcon name="payments"/><div><h2>Pagos y transferencias</h2><p>Gestiona métodos de pago, depósitos y retiros con un flujo claro y seguro.</p></div><span className="hero-chip">Mín. retiro ~$20</span><span className="hero-chip">USDT · USDC · BNB · BTC</span></section><PaymentsWorkspace csrf={csrf} methods={methods} requests={requests.items || []} balances={balances}/></Shell>;
   /* Legacy composition retained temporarily for rollback reference.
   const methodName = (row: R) => row.type === 'bank' ? `${row.bank_name} ••••${row.account_last4}` : row.type === 'card' ? `${row.card_brand} ••••${row.card_last4}` : `${row.network} · ${row.wallet_address}`;
   return <Shell title="Depositar / Retirar" subtitle="Gestiona métodos, depósitos y retiros con revisión de tu oficina.">
