@@ -5,7 +5,8 @@ import hashlib,json
 from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import select,func,or_,text
-from app.models.schema import User,Office,Account,Transaction,PaymentRequest,KYCDocument,AuditLog,DepositWallet,Notification,Swap,StakePlan,StakePosition
+from app.models.schema import User,Office,Account,Transaction,PaymentRequest,KYCDocument,AuditLog,DepositWallet,Notification,Swap,StakePlan,StakePosition,PaymentMethod
+from app.core.field_crypto import encrypt_field
 from app.services.ledger import post_entry,LedgerError
 from app.services.paper import locked_accounts,treasury_owner,pending_main_reservation
 
@@ -21,7 +22,7 @@ def target_user(db,actor,identifier,lock=False):
     return user
 
 def row_data(row):
-    fields=[c.name for c in row.__table__.columns if c.name not in ('password_hash','file_data','token_secret')]
+    fields=[c.name for c in row.__table__.columns if c.name not in ('password_hash','file_data','token_secret','bank_account_encrypted')]
     return jsonable_encoder({key:getattr(row,key) for key in fields},custom_encoder={Decimal:str})
 
 def move(db,actor,user,currency,amount,incoming,kind,note,network=None,request_id=None,original_id=None,source_type='main'):
@@ -120,6 +121,35 @@ def review_stake(db,actor,body):
     db.flush();return position,before
 
 def apply(db,actor,body):
+    if body.action=='user_update':
+        user=target_user(db,actor,body.user_id,True)
+        if user.role!='client':raise HTTPException(422,'Only client profiles can be edited here')
+        before=row_data(user)
+        for name in ('full_name','is_active','can_buy','can_sell','can_send','can_swap','can_stake','dashboard_note'):
+            setattr(user,name,getattr(body,name))
+        db.flush()
+        return user,before
+    if body.action=='user_kyc_status':
+        user=target_user(db,actor,body.user_id,True)
+        if user.role!='client':raise HTTPException(422,'Only client KYC can be edited here')
+        before=row_data(user)
+        user.kyc_status=body.status
+        db.add(Notification(user_id=user.id,scope='one',type='info',title='Estado de verificación',body=body.note))
+        db.flush()
+        return user,before
+    if body.action=='payment_method_create':
+        user=target_user(db,actor,body.user_id,True)
+        if user.role!='client':raise HTTPException(422,'Only client payment methods can be edited here')
+        values=body.model_dump(exclude={'action','user_id'})
+        account=values.pop('bank_account',None)
+        if account:
+            normalized=''.join(account.split())
+            values['account_last4']=normalized[-4:]
+            values['account_type']=None
+            values['bank_account_encrypted']=encrypt_field(normalized)
+        method=PaymentMethod(user_id=user.id,**values)
+        db.add(method);db.flush()
+        return method,None
     if body.action=='payment_review':return review_payment(db,actor,body)
     if body.action=='swap_review':return review_swap(db,actor,body)
     if body.action=='stake_review':return review_stake(db,actor,body)
@@ -211,7 +241,7 @@ def apply(db,actor,body):
         return {'recipient_count':len(ids),'notification_ids':ids},None
     raise HTTPException(422,'Unknown action')
 
-MODELS={'payment_requests':PaymentRequest,'kyc_documents':KYCDocument,'accounts':Account,'transactions':Transaction,'wallets_deposit':DepositWallet,'swaps':Swap,'stake_positions':StakePosition}
+MODELS={'payment_requests':PaymentRequest,'kyc_documents':KYCDocument,'accounts':Account,'transactions':Transaction,'wallets_deposit':DepositWallet,'swaps':Swap,'stake_positions':StakePosition,'users':User,'payment_methods':PaymentMethod}
 
 def current_result(db,actor,result):
     if result['entity'] in MODELS:
@@ -219,6 +249,7 @@ def current_result(db,actor,result):
         if row is not None:
             if isinstance(row,DepositWallet) and actor.role!='superworker' and row.office_id!=actor.office_id:
                 raise HTTPException(404,'Deposit wallet not found in your office')
+            if isinstance(row,User):target_user(db,actor,row.id)
             if hasattr(row,'user_id'):target_user(db,actor,row.user_id)
             if isinstance(row,Transaction):target_user(db,actor,db.get(Account,row.account_id).user_id)
             state=row_data(row)

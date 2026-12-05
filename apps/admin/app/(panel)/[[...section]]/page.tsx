@@ -7,6 +7,7 @@ import RegistrationCode from "../../../components/RegistrationCode";
 import CopyAddress from "../../../components/CopyAddress";
 import FundsForm from "../../../components/FundsForm";
 import DepositWalletForm from "../../../components/DepositWalletForm";
+import UserProfile from "../../../components/UserProfile";
 export const dynamic = "force-dynamic";
 type Row = Record<string, any>;
 type Search = Record<string, string | undefined>;
@@ -243,79 +244,7 @@ export default async function Page({
     /^\d+$/.test(segments[1])
   ) {
     const data = await get("users/" + segments[1]);
-    return (
-      <>
-        <div className="page-heading">
-          <div>
-            <span className="eyebrow">PERFIL DEL CLIENTE</span>
-            <h1>{data.profile.full_name}</h1>
-            <p>
-              {data.profile.email} · KYC {data.profile.kyc_status}
-            </p>
-          </div>
-          <Link href="/users">← Usuarios</Link>
-        </div>
-        <section className="card">
-          <h2>Cuentas</h2>
-          <Table
-            rows={data.accounts}
-            columns={[
-              ["currency", "Moneda"],
-              ["type", "Cuenta"],
-              ["balance", "Saldo"],
-            ]}
-          />
-        </section>
-        <h2>Documentos</h2>
-        <div className="grid">
-          {data.documents.map((doc: Row) => (
-            <ReviewDocument key={doc.id} doc={doc} csrf={csrf} />
-          ))}
-        </div>
-        <section className="card">
-          <h2>Últimos 100 asientos</h2>
-          <Table
-            rows={data.transactions}
-            columns={[
-              ["id", "Asiento"],
-              ["kind", "Tipo"],
-              ["currency", "Moneda"],
-              ["amount", "Importe firmado"],
-              ["original_transaction_id", "Original vinculado"],
-              ["status", "Estado"],
-            ]}
-          />
-        </section>
-        <section className="card">
-          <h2>Corregir un movimiento de cuenta principal</h2>
-          <p>
-            El importe indica la magnitud final deseada. Se añade una corrección
-            compensatoria; el original se conserva.
-          </p>
-          <ActionForm
-            csrf={csrf}
-            action="credit_correct"
-            label="Crear corrección"
-          >
-            <label>
-              ID del asiento original
-              <input name="transaction_id" type="number" min="1" required />
-            </label>
-            <label>
-              Importe corregido
-              <input
-                name="amount"
-                type="number"
-                min="0"
-                step="0.00000001"
-                required
-              />
-            </label>
-            <Note />
-          </ActionForm>
-        </section>
-      </>
-    );
+    return <UserProfile data={data} csrf={csrf} />;
   }
   if (!titles[section] || segments.length !== 1) notFound();
   let content;

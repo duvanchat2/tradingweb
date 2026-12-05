@@ -56,6 +56,54 @@ def test_user_role_filter_keeps_office_scope(client,admin):
     ids={row['id'] for row in response.json()['items']}
     assert user.id in ids and other.id not in ids and staff.id not in ids
 
+def test_staff_updates_only_own_client_profile(client,db,admin):
+    user,other,_,_=admin
+    body={'action':'user_update','user_id':user.id,'full_name':'Updated Client',
+          'is_active':True,'can_buy':False,'can_sell':True,'can_send':True,
+          'can_swap':False,'can_stake':True,'dashboard_note':'Account under review'}
+    assert post(client,body,'profile-update').status_code==200
+    db.refresh(user)
+    assert user.full_name=='Updated Client' and not user.can_buy and not user.can_swap
+    assert user.dashboard_note=='Account under review'
+    assert post(client,{**body,'user_id':other.id},'foreign-profile').status_code==404
+
+def test_staff_reset_password_revokes_client_sessions(client,db,cache,admin):
+    user,other,_,_=admin
+    cache.set('session:client-old',str(user.id))
+    cache.sadd('user-sessions:'+str(user.id),'client-old')
+    response=client.post(f'/api/admin/users/{user.id}/reset-password',json={'new_password':'new-password-12345'})
+    assert response.status_code==200,response.text
+    assert not cache.exists('session:client-old')
+    from app.core.security import verify_password
+    db.refresh(user)
+    assert verify_password('new-password-12345',user.password_hash)
+    assert client.post(f'/api/admin/users/{other.id}/reset-password',json={'new_password':'new-password-12345'}).status_code==404
+
+def test_staff_adds_scoped_bank_payment_method(client,db,admin):
+    user,other,_,_=admin
+    body={'action':'payment_method_create','user_id':user.id,'type':'bank','label':'Banco',
+          'holder_name':'Updated Client','bank_country':'Colombia','bank_id':1,
+          'bank_name':'Banco Demo','bank_account':'123456789012'}
+    response=post(client,body,'bank-for-client')
+    assert response.status_code==200,response.text
+    row=db.get(PaymentMethod,response.json()['entity_id'])
+    assert row.user_id==user.id and row.account_last4=='9012'
+    assert '123456789012' not in row.bank_account_encrypted
+    assert post(client,{**body,'user_id':other.id},'foreign-bank-method').status_code==404
+
+def test_user_detail_excludes_password_and_encrypted_account(client,db,admin):
+    user,other,_,_=admin
+    db.add(PaymentMethod(user_id=user.id,type='bank',label='Bank',holder_name=user.full_name,
+                         bank_country='Colombia',bank_id=1,bank_name='Bancolombia',
+                         account_last4='9012',bank_account_encrypted='ciphertext'))
+    db.commit()
+    response=client.get(f'/api/admin/users/{user.id}')
+    assert response.status_code==200
+    body=response.json()
+    assert 'password_hash' not in body['profile']
+    assert 'bank_account_encrypted' not in body['payment_methods'][0]
+    assert client.get(f'/api/admin/users/{other.id}').status_code==404
+
 def test_dashboard_registration_days_are_scoped(client,admin):
     user,other,_,_=admin
     response=client.get('/api/admin/dashboard')

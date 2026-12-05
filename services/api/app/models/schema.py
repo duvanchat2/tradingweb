@@ -32,6 +32,12 @@ class User(Record, Base):
     kyc_status: Mapped[str] = state([], 'none')
     office_id: Mapped[int | None] = fk('offices', True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    can_buy: Mapped[bool] = mapped_column(Boolean, default=True)
+    can_sell: Mapped[bool] = mapped_column(Boolean, default=True)
+    can_send: Mapped[bool] = mapped_column(Boolean, default=True)
+    can_swap: Mapped[bool] = mapped_column(Boolean, default=True)
+    can_stake: Mapped[bool] = mapped_column(Boolean, default=True)
+    dashboard_note: Mapped[str | None] = mapped_column(Text)
     referral_code: Mapped[str | None] = mapped_column(unique=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_login_ip: Mapped[str | None]
