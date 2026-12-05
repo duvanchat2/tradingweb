@@ -8,6 +8,9 @@ import { PanelIcon } from './PanelIcons';
 type Row = Record<string, any>;
 const currencies = ['USDT', 'USDC', 'BNB', 'BTC'];
 const networks = ['TRC20', 'ERC20', 'BEP20', 'POLYGON', 'SOLANA'];
+const networksByCurrency: Record<string, string[]> = {
+  USDT: networks, USDC: networks, BNB: ['BEP20'], BTC: ['BITCOIN'],
+};
 
 function describe(row: Row) {
   if (row.type === 'bank') return `${row.bank_name || 'Banco'} ••••${row.account_last4 || ''}`;
@@ -15,9 +18,11 @@ function describe(row: Row) {
   return `${row.network || 'Red'} · ${row.wallet_address || 'Wallet'}`;
 }
 
-export default function PaymentsWorkspace({ csrf, methods, requests }: { csrf: string; methods: Row[]; requests: Row[] }) {
+export default function PaymentsWorkspace({ csrf, methods, requests, balances }: { csrf: string; methods: Row[]; requests: Row[]; balances: Record<string, number> }) {
   const [methodType, setMethodType] = useState<'bank'|'card'|'crypto'>('bank');
   const [withdrawType, setWithdrawType] = useState<'bank'|'card'|'crypto'>('crypto');
+  const [withdrawCurrency, setWithdrawCurrency] = useState('USDT');
+  const [withdrawNetwork, setWithdrawNetwork] = useState('TRC20');
   const destinations = methods.filter((row) => row.type === withdrawType);
   return <>
     <section className="payment-workspace-grid">
@@ -40,10 +45,10 @@ export default function PaymentsWorkspace({ csrf, methods, requests }: { csrf: s
           <span className="field-caption">Cómo quieres retirar</span>
           <div className="payment-method-picker compact">{(['crypto','bank','card'] as const).map(key=><button type="button" className={withdrawType===key?'active':''} onClick={()=>setWithdrawType(key)} key={key}>{key==='crypto'?'Cripto':key==='bank'?'Banco':'Tarjeta'}</button>)}</div>
           <ClientActionForm action="withdrawal" csrf={csrf} label="↓ Solicitar retiro">
-            <label>Moneda (wallet a debitar)<select name="currency">{currencies.map(x=><option value={x} key={x}>{x} — saldo 0.0000</option>)}</select></label>
+            <label>Moneda (wallet a debitar)<select name="currency" value={withdrawCurrency} onChange={event=>{const currency=event.target.value;setWithdrawCurrency(currency);setWithdrawNetwork(networksByCurrency[currency][0]);}}>{currencies.map(x=><option value={x} key={x}>{x} — saldo {Number(balances[x]||0).toFixed(8)}</option>)}</select></label>
             <label>Monto<input name="amount" type="number" min="0.00000001" step="0.00000001" placeholder="Mín. ~$20 USD" required/></label>
             {withdrawType === 'crypto' ? <>
-              <label>Red<select name="network" defaultValue="TRC20">{networks.map(x=><option value={x} key={x}>{x}</option>)}</select></label>
+              <label>Red<select name="network" value={withdrawNetwork} onChange={event=>setWithdrawNetwork(event.target.value)}>{networksByCurrency[withdrawCurrency].map(x=><option value={x} key={x}>{x}</option>)}</select></label>
               <label>Dirección destino<input name="destination_address" autoComplete="off" placeholder="Pega la dirección de destino" minLength={6} required/></label>
             </> : <label>{withdrawType === 'bank' ? 'Cuenta bancaria destino' : 'Tarjeta destino'}<select name="payment_method_id" required defaultValue=""><option value="" disabled>— Selecciona un método —</option>{destinations.map(row=><option value={row.id} key={row.id}>{row.label} · {describe(row)}</option>)}</select></label>}
             <label>Notas (opcional)<textarea name="notes" placeholder="Observaciones del retiro"/></label>
