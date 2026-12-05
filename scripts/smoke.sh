@@ -1,15 +1,16 @@
 #!/bin/sh
 set -eu
 api_url="${API_URL:-http://127.0.0.1:8000}"
+: "${REGISTRATION_CODE:?Set REGISTRATION_CODE to the current code shown in the admin dashboard}"
 scratch_dir="$(mktemp -d)"
 trap 'rm -rf "$scratch_dir"' EXIT HUP INT TERM
 python3 - "$scratch_dir" <<'PY'
-import json, secrets, sys
+import json, os, secrets, sys
 from pathlib import Path
 p=Path(sys.argv[1])
 body={'email':secrets.token_hex(8)+'@example.com','password':secrets.token_urlsafe(24)}
 (p/'login.json').write_text(json.dumps(body))
-(p/'register.json').write_text(json.dumps(dict(body,full_name='Curl Demo')))
+(p/'register.json').write_text(json.dumps(dict(body,full_name='Curl Demo',registration_code=os.environ['REGISTRATION_CODE'])))
 PY
 status="$(curl -sS -o "$scratch_dir/register.out" -w '%{http_code}' -H 'X-Demo-Confirm: true' -H 'Content-Type: application/json' --data-binary "@$scratch_dir/register.json" "$api_url/api/auth/register")"
 [ "$status" = 201 ]

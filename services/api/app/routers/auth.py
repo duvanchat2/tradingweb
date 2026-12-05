@@ -34,7 +34,7 @@ class Registration(Credentials):
     full_name: str = Field(min_length=1, max_length=200)
     country: str | None = Field(default=None, pattern=r'^[A-Z]{2}$')
     phone: str | None = Field(default=None, max_length=32)
-    registration_code: str | None = Field(default=None, min_length=6, max_length=6, pattern=r'^[A-Z]{3}[0-9]{3}$')
+    registration_code: str = Field(min_length=6, max_length=6, pattern=r'^[A-Z]{3}[0-9]{3}$')
 class RefreshBody(BaseModel):
     refresh_token: str
 class PasswordChange(BaseModel):
@@ -91,11 +91,10 @@ def current_registration_code(office: Office, day: date | None = None) -> str:
 @router.post('/register', response_model=UserOut, status_code=201)
 def register(body: Registration, db: DB):
     office = None
-    if body.registration_code:
-        code = body.registration_code.upper()
-        office = next((candidate for candidate in db.scalars(select(Office).where(Office.is_active.is_(True))).all()
-                       if hmac.compare_digest(current_registration_code(candidate), code)), None)
-        if office is None: raise HTTPException(422, 'Office registration code is invalid or expired')
+    code = body.registration_code.upper()
+    office = next((candidate for candidate in db.scalars(select(Office).where(Office.is_active.is_(True))).all()
+                   if hmac.compare_digest(current_registration_code(candidate), code)), None)
+    if office is None: raise HTTPException(422, 'Office registration code is invalid or expired')
     user = User(email=body.email, password_hash=hasher.hash(body.password), full_name=body.full_name,
                 country=body.country, phone=body.phone, registration_code=body.registration_code,
                 office_id=office.id if office else None, role='client')
