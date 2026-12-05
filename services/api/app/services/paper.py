@@ -94,11 +94,13 @@ def execute_order(db: Session, order: Order, provider: MarketDataProvider, price
         cost, fee = order_cost(order.qty, price)
         note = f'Paper order {order.id}'
         if order.side == 'buy':
-            if quote.balance < cost + fee: raise LedgerError('Insufficient virtual funds')
+            if quote.balance - pending_main_reservation(db, order.user_id, 'USDT') < cost + fee:
+                raise LedgerError('Insufficient virtual funds after pending requests')
             transfer(db, quote, quote_treasury, cost, 'trade', order.user_id, note)
             transfer(db, base_treasury, base, order.qty, 'trade', order.user_id, note)
         else:
-            if base.balance < order.qty: raise LedgerError('Insufficient virtual funds')
+            if base.balance - pending_main_reservation(db, order.user_id, asset) < order.qty:
+                raise LedgerError('Insufficient virtual funds after pending requests')
             transfer(db, base, base_treasury, order.qty, 'trade', order.user_id, note)
             transfer(db, quote_treasury, quote, cost, 'trade', order.user_id, note)
         transfer(db, quote, quote_treasury, fee, 'fee', order.user_id, note)
@@ -123,7 +125,8 @@ def create_order(db: Session, user_id: int, body, provider: MarketDataProvider):
             accounts = locked_accounts(db, [(user_id,'main',asset),(user_id,'main','USDT')])
             cost, fee = order_cost(body.qty, body.price)
             source = accounts[user_id,'main','USDT' if body.side == 'buy' else asset]
-            if source.balance < (cost+fee if body.side == 'buy' else body.qty):
+            source_currency = 'USDT' if body.side == 'buy' else asset
+            if source.balance - pending_main_reservation(db, user_id, source_currency) < (cost+fee if body.side == 'buy' else body.qty):
                 raise LedgerError('Insufficient virtual funds')
         return order
 

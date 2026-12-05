@@ -232,7 +232,7 @@ def test_concurrent_market_orders_cannot_overspend(db,engine,funded,fake_provide
     assert balance(db,user,'USDT')==Decimal('299.3')
     assert_balanced(db)
 
-def test_pending_stake_does_not_mutate_ledger_or_block_existing_order(client,db,engine,funded,fake_provider):
+def test_pending_stake_protects_balance_from_existing_limit_order(client,db,engine,funded,fake_provider):
     user,_,_=funded
     r=client.post('/api/orders',json={'pair':'BTCUSDT','side':'buy','qty':'7','type':'limit','price':'100'})
     assert r.status_code==201
@@ -240,9 +240,9 @@ def test_pending_stake_does_not_mutate_ledger_or_block_existing_order(client,db,
     before=db.scalar(select(func.count(Transaction.id)))
     process_open_orders(sessionmaker(engine),fake_provider)
     db.expire_all()
-    assert db.get(Order,r.json()['id']).status=='filled'
-    assert db.scalar(select(func.count(Transaction.id)))>before
-    assert balance(db,user,'BTC')==1007
+    assert db.get(Order,r.json()['id']).status=='open'
+    assert db.scalar(select(func.count(Transaction.id)))==before
+    assert balance(db,user,'BTC')==1000
 
 def test_two_workers_do_not_fill_the_same_limit_twice(client,db,engine,funded,fake_provider):
     user,_,_=funded

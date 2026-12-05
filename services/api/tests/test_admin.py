@@ -326,6 +326,17 @@ def test_new_wallet_rejects_wrong_chain_address(client,db,admin):
     assert post(client,body,'wrong-chain-wallet').status_code==422
     assert db.scalar(select(func.count(DepositWallet.id)))==0
 
+def test_manual_debit_cannot_consume_pending_client_reservation(client,db,admin):
+    user,_,_,_=admin
+    pending=Swap(user_id=user.id,from_currency='USDT',to_currency='BTC',
+                 from_amount=Decimal('800'),to_amount=Decimal('7.992'),
+                 rate=Decimal('0.01'),fee=Decimal('0.8'),status='pending')
+    db.add(pending);db.commit()
+    body={'action':'credit','user':user.id,'currency':'USDT','network':'TRC20',
+          'amount':'201','operation':'debit','note':'Manual debit'}
+    assert post(client,body,'reserved-debit').status_code==422
+    assert balance(db,user)==1000
+
 def test_notification_scoping_filter_and_retry(client,db,admin):
     user,other,owner,staff=admin
     body={'action':'send_notification','scope':'office','kyc_filter':'pending','title':'Demo notice','type':'info','body':'Synthetic message'}

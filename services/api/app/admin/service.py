@@ -7,7 +7,7 @@ from fastapi.encoders import jsonable_encoder
 from sqlalchemy import select,func,or_,text
 from app.models.schema import User,Office,Account,Transaction,PaymentRequest,KYCDocument,AuditLog,DepositWallet,Notification,Swap,StakePlan,StakePosition
 from app.services.ledger import post_entry,LedgerError
-from app.services.paper import locked_accounts,treasury_owner
+from app.services.paper import locked_accounts,treasury_owner,pending_main_reservation
 
 def scope(actor):
     return [] if actor.role=='superworker' else [User.role=='client',User.office_id==actor.office_id]
@@ -29,6 +29,9 @@ def move(db,actor,user,currency,amount,incoming,kind,note,network=None,request_i
     accounts=locked_accounts(db,[(user.id,source_type,currency),(owner,'system',currency)])
     client,treasury=accounts[user.id,source_type,currency],accounts[owner,'system',currency]
     source,destination=(treasury,client) if incoming else (client,treasury)
+    if not incoming and source_type=='main' and kind in ('debit','correction'):
+        if client.balance - pending_main_reservation(db,user.id,currency) < amount:
+            raise LedgerError('Insufficient unreserved virtual funds')
     if amount:
         post_entry(db,debit_account_id=source.id,credit_account_id=destination.id,amount=amount,kind=kind,
                    actor_id=actor.id,note=note,request_id=request_id,original_transaction_id=original_id,network=network)
