@@ -1,8 +1,10 @@
 'use client';
-import { FormEvent,ReactNode,useRef,useState } from 'react';
+import { FormEvent,ReactNode,useEffect,useRef,useState } from 'react';
 import { useRouter } from 'next/navigation';
 export default function ActionForm({action,csrf,children,label='Guardar',initial={},showReset=true,confirmMessage,className=''}:{action:string;csrf:string;children:ReactNode;label?:string;initial?:Record<string,unknown>;showReset?:boolean;confirmMessage?:string;className?:string}){
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState(false);
+ const noticeRef=useRef<HTMLParagraphElement>(null);
+ useEffect(()=>{if(error&&message)noticeRef.current?.focus()},[error,message]);
  const request=useRef({payload:'',key:''});const router=useRouter();
  async function submit(event:FormEvent<HTMLFormElement>){
   event.preventDefault();if(busy)return;
@@ -25,6 +27,6 @@ export default function ActionForm({action,csrf,children,label='Guardar',initial
  }
  return <form className={'form-grid '+className} onSubmit={submit} onReset={()=>{request.current={payload:'',key:''};setMessage('');}}>
   {children}<div className="form-actions"><button disabled={busy} type="submit">{busy?'Guardando…':label}</button>{showReset&&<button type="reset" className="secondary" disabled={busy}>Nueva operación</button>}</div>
-  {message&&<p role="status" className={'notice '+(error?'error':'success')}>{message}</p>}
+  {message&&<p ref={noticeRef} tabIndex={-1} role={error ? 'alert' : 'status'} className={'notice '+(error?'error':'success')}>{message}</p>}
  </form>;
 }
