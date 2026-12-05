@@ -2,6 +2,7 @@ from decimal import Decimal
 from typing import Annotated,Literal,Union
 from pydantic import BaseModel,ConfigDict,Field,StringConstraints,TypeAdapter,model_validator
 from app.schemas.trading import Amount,Currency
+from app.schemas.client import PaymentMethodBody
 
 Note=Annotated[str,StringConstraints(strip_whitespace=True,min_length=1,max_length=2000)]
 class Action(BaseModel):
@@ -76,7 +77,29 @@ class NotificationAction(Action):
     type:Literal['info','success','warning']
     body:Annotated[str,StringConstraints(strip_whitespace=True,min_length=1,max_length=5000)]
 
-Actions=Annotated[Union[KYCAction,PaymentAction,SwapReviewAction,StakeReviewAction,CreditAction,CorrectionAction,WalletAction,WalletDeleteAction,NotificationAction],Field(discriminator='action')]
+class UserUpdateAction(Action):
+    action:Literal['user_update']
+    user_id:int=Field(gt=0)
+    full_name:Annotated[str,StringConstraints(strip_whitespace=True,min_length=2,max_length=200)]
+    is_active:bool
+    can_buy:bool
+    can_sell:bool
+    can_send:bool
+    can_swap:bool
+    can_stake:bool
+    dashboard_note:Annotated[str,StringConstraints(strip_whitespace=True,max_length=2000)]=''
+
+class UserKYCStatusAction(Action):
+    action:Literal['user_kyc_status']
+    user_id:int=Field(gt=0)
+    status:Literal['none','pending','verified','rejected']
+    note:Note
+
+class PaymentMethodCreateAction(PaymentMethodBody, Action):
+    action:Literal['payment_method_create']
+    user_id:int=Field(gt=0)
+
+Actions=Annotated[Union[KYCAction,PaymentAction,SwapReviewAction,StakeReviewAction,CreditAction,CorrectionAction,WalletAction,WalletDeleteAction,NotificationAction,UserUpdateAction,UserKYCStatusAction,PaymentMethodCreateAction],Field(discriminator='action')]
 adapter=TypeAdapter(Actions)
 
 def parse_action(raw):

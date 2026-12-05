@@ -30,6 +30,11 @@ def require_office_feature(db: Session, user_id: int, feature: str):
         if not office or not office.is_active or not getattr(office, feature):
             raise LedgerError('This operation is disabled by your office')
 
+def require_client_permission(db: Session, user_id: int, permission: str):
+    user = db.get(User, user_id)
+    if not user or not user.is_active or not getattr(user, permission):
+        raise LedgerError('This operation is disabled for this account')
+
 def lock_user(db: Session, user_id: int):
     user = db.scalar(select(User).where(User.id == user_id).with_for_update())
     if not user or not user.is_active: raise LedgerError('Inactive user')
@@ -80,6 +85,7 @@ def order_cost(qty, price):
 
 def execute_order(db: Session, order: Order, provider: MarketDataProvider, price: Decimal | None = None):
     if order.status != 'open': raise LedgerError('Only open orders can execute')
+    require_client_permission(db, order.user_id, 'can_buy' if order.side == 'buy' else 'can_sell')
     asset = parse_pair(order.pair)
     if asset in ('XAU','XAG') and price is None:
         raise MarketDataUnavailable('Metal market data provider is not configured')
@@ -113,6 +119,7 @@ def execute_order(db: Session, order: Order, provider: MarketDataProvider, price
 
 def create_order(db: Session, user_id: int, body, provider: MarketDataProvider):
     require_office_feature(db, user_id, 'trading_enabled')
+    require_client_permission(db, user_id, 'can_buy' if body.side == 'buy' else 'can_sell')
     asset = parse_pair(body.pair)
     with db.begin_nested():
         lock_user(db, user_id)
@@ -132,6 +139,7 @@ def create_order(db: Session, user_id: int, body, provider: MarketDataProvider):
 
 def execute_swap(db: Session, user_id: int, body, provider: MarketDataProvider):
     require_office_feature(db, user_id, 'swap_enabled')
+    require_client_permission(db, user_id, 'can_swap')
     source_price, target_price = provider.get_price(body.from_currency), provider.get_price(body.to_currency)
     if source_price <= 0 or target_price <= 0: raise LedgerError('Invalid market price')
     rate = source_price / target_price
@@ -150,6 +158,7 @@ def execute_swap(db: Session, user_id: int, body, provider: MarketDataProvider):
         return swap
 
 def open_stake(db: Session, user_id: int, body):
+    require_client_permission(db, user_id, 'can_stake')
     with db.begin_nested():
         lock_user(db,user_id)
         plan = db.scalar(select(StakePlan).where(StakePlan.id == body.plan_id).with_for_update())
@@ -170,6 +179,7 @@ def open_stake(db: Session, user_id: int, body):
 def request_withdrawal(db: Session, user_id: int, body):
     with db.begin_nested():
         require_office_feature(db, user_id, 'withdrawals_enabled')
+        require_client_permission(db, user_id, 'can_send')
         lock_user(db,user_id)
         method = None
         if body.payment_method_id is not None:

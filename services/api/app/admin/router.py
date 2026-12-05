@@ -8,7 +8,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, EmailStr, Field, ValidationError
 from sqlalchemy import select,func,or_
 from app.models.schema import User,Office,Account,Transaction,PaymentRequest,PaymentMethod,KYCDocument,AuditLog,DepositWallet,Swap,StakePlan,StakePosition,Ticket,TicketMessage,Notification
-from app.routers.auth import DB,require_staff,current_registration_code
+from app.routers.auth import DB,Cache,require_staff,current_registration_code
 from app.core.security import hasher
 from app.core.field_crypto import decrypt_field
 from app.admin.schemas import parse_action
@@ -41,6 +41,8 @@ class OfficeAdminCreate(BaseModel):
     password:str=Field(min_length=12,max_length=128)
 class MessageCreate(BaseModel):
     body:str=Field(min_length=1,max_length=5000)
+class AdminPasswordReset(BaseModel):
+    new_password:str=Field(min_length=12,max_length=128)
 
 def super_only(actor):
     if actor.role!='superworker':raise HTTPException(403,'Super Admin role required')
@@ -129,11 +131,29 @@ def user_detail(user_id:int,actor:Staff,db:DB):
     docs=db.scalars(select(KYCDocument).where(KYCDocument.user_id==user.id).order_by(KYCDocument.id)).all()
     transactions=db.scalars(select(Transaction).join(Account).where(Account.user_id==user.id).order_by(Transaction.id.desc()).limit(100)).all()
     methods=db.scalars(select(PaymentMethod).where(PaymentMethod.user_id==user.id).order_by(PaymentMethod.id.desc())).all()
+    wallets=db.scalars(select(DepositWallet).where(DepositWallet.office_id==user.office_id,DepositWallet.is_active.is_(True))).all() if user.office_id else []
+    tx_count=db.scalar(select(func.count(Transaction.id)).join(Account).where(Account.user_id==user.id)) or 0
     result={'profile':row_data(user),'accounts':[row_data(a) for a in accounts],
             'documents':[row_data(d) for d in docs],'transactions':[row_data(t) for t in transactions],
-            'payment_methods':[row_data(m) for m in methods]}
+            'payment_methods':[row_data(m) for m in methods],
+            'deposit_wallets':[row_data(w) for w in wallets], 'transaction_count':tx_count}
     read_audit(db,actor,'users',{'user_id':user.id})
     return result
+
+@router.post('/users/{user_id}/reset-password')
+def reset_user_password(user_id:int,body:AdminPasswordReset,actor:Staff,db:DB,cache:Cache):
+    user=target_user(db,actor,user_id,True)
+    if user.role!='client':raise HTTPException(422,'Only client passwords can be reset here')
+    user.password_hash=hasher.hash(body.new_password)
+    db.add(AuditLog(actor_id=actor.id,action='admin.user_password_reset',entity='users',entity_id=user.id,
+                    after_json={'sessions_revoked':True}))
+    db.flush()
+    key='user-sessions:'+str(user.id)
+    for sid in cache.smembers(key):
+        cache.delete('session:'+sid,'session-meta:'+sid)
+    cache.delete(key)
+    db.commit()
+    return {'reset':True,'sessions_revoked':True}
 
 @router.get('/manual-movements')
 def manual_movements(actor:Staff,db:DB):

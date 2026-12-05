@@ -53,7 +53,7 @@ def account(user: Client, db: DB):
         .order_by(Account.type, Account.currency)
     ).all()
     return {
-        'user': data(user, 'id', 'email', 'full_name', 'role', 'kyc_status', 'referral_code'),
+        'user': data(user, 'id', 'email', 'full_name', 'role', 'kyc_status', 'referral_code', 'dashboard_note'),
         'accounts': [data(row, 'id', 'type', 'currency', 'balance', 'updated_at') for row in accounts],
     }
 

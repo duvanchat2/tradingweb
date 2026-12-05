@@ -11,7 +11,8 @@ export default function ActionForm({action,csrf,children,label='Guardar',initial
   const form=event.currentTarget;const values:Record<string,unknown>={action,...initial};
   new FormData(form).forEach((value,key)=>{values[key]=value;});
   for(const field of ['wallet_id','office_id','user_id','document_id','request_id','transaction_id','swap_id','position_id'])if(values[field]!==undefined&&values[field]!=='')values[field]=Number(values[field]);else delete values[field];
-  for(const field of ['is_active','trading_enabled','swap_enabled','withdrawals_enabled'])if(values[field]!==undefined)values[field]=values[field]==='true';
+  for(const field of ['is_active','trading_enabled','swap_enabled','withdrawals_enabled','can_buy','can_sell','can_send','can_swap','can_stake'])if(values[field]!==undefined)values[field]=values[field]==='true';
+  for(const field of ['bank_id'])if(values[field]!==undefined&&values[field]!=='')values[field]=Number(values[field]);else delete values[field];
   for(const field of ['amount','kyc_filter'])if(values[field]==='')delete values[field];
   const payload=JSON.stringify(values);
   if(confirmMessage && !window.confirm(confirmMessage))return;
