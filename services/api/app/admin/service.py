@@ -7,7 +7,7 @@ from fastapi.encoders import jsonable_encoder
 from sqlalchemy import select,func,or_,text
 from app.models.schema import User,Office,Account,Transaction,PaymentRequest,KYCDocument,AuditLog,DepositWallet,Notification,Swap,StakePlan,StakePosition
 from app.services.ledger import post_entry,LedgerError
-from app.services.paper import locked_accounts,treasury_owner
+from app.services.paper import locked_accounts,treasury_owner,pending_main_reservation
 
 def scope(actor):
     return [] if actor.role=='superworker' else [User.role=='client',User.office_id==actor.office_id]
@@ -29,6 +29,9 @@ def move(db,actor,user,currency,amount,incoming,kind,note,network=None,request_i
     accounts=locked_accounts(db,[(user.id,source_type,currency),(owner,'system',currency)])
     client,treasury=accounts[user.id,source_type,currency],accounts[owner,'system',currency]
     source,destination=(treasury,client) if incoming else (client,treasury)
+    if not incoming and source_type=='main' and kind in ('debit','correction'):
+        if client.balance - pending_main_reservation(db,user.id,currency) < amount:
+            raise LedgerError('Insufficient unreserved virtual funds')
     if amount:
         post_entry(db,debit_account_id=source.id,credit_account_id=destination.id,amount=amount,kind=kind,
                    actor_id=actor.id,note=note,request_id=request_id,original_transaction_id=original_id,network=network)
@@ -184,6 +187,10 @@ def apply(db,actor,body):
                 DepositWallet.currency==body.currency,DepositWallet.network==body.network,
                 DepositWallet.id!=(wallet.id if wallet else 0)))
             if duplicate:raise HTTPException(409,'This office already has an address for that currency and network; edit it')
+            if wallet is None or wallet.address != body.address or wallet.network != body.network:
+                from app.core.wallet_address import valid_deposit_address
+                if not valid_deposit_address(body.network, body.address):
+                    raise HTTPException(422,'Address is invalid for the selected network')
             if wallet is None:wallet=DepositWallet();db.add(wallet)
             wallet.office_id=office_id
             for field in ('label','currency','network','address','is_active'):setattr(wallet,field,getattr(body,field))

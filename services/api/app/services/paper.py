@@ -55,6 +55,19 @@ def locked_accounts(db: Session, keys: list[tuple[int, str, str]]) -> dict:
                .with_for_update().execution_options(populate_existing=True)).all()
     return result
 
+def pending_main_reservation(db: Session, user_id: int, currency: str) -> Decimal:
+    """All pending requests that may debit the same main wallet on approval."""
+    swaps = db.scalar(select(func.coalesce(func.sum(Swap.from_amount), 0)).where(
+        Swap.user_id == user_id, Swap.from_currency == currency, Swap.status == 'pending'))
+    stakes = db.scalar(select(func.coalesce(func.sum(StakePosition.amount), 0))
+        .join(StakePlan, StakePlan.id == StakePosition.plan_id).where(
+            StakePosition.user_id == user_id, StakePosition.status == 'pending',
+            StakePlan.currency == currency))
+    withdrawals = db.scalar(select(func.coalesce(func.sum(PaymentRequest.amount_requested), 0)).where(
+        PaymentRequest.user_id == user_id, PaymentRequest.currency == currency,
+        PaymentRequest.method == 'simulated-withdrawal', PaymentRequest.status == 'pending'))
+    return Decimal(swaps) + Decimal(stakes) + Decimal(withdrawals)
+
 def transfer(db, source, target, amount, kind, actor, note, request_id=None):
     if amount:
         post_entry(db, debit_account_id=source.id, credit_account_id=target.id,
@@ -81,11 +94,13 @@ def execute_order(db: Session, order: Order, provider: MarketDataProvider, price
         cost, fee = order_cost(order.qty, price)
         note = f'Paper order {order.id}'
         if order.side == 'buy':
-            if quote.balance < cost + fee: raise LedgerError('Insufficient virtual funds')
+            if quote.balance - pending_main_reservation(db, order.user_id, 'USDT') < cost + fee:
+                raise LedgerError('Insufficient virtual funds after pending requests')
             transfer(db, quote, quote_treasury, cost, 'trade', order.user_id, note)
             transfer(db, base_treasury, base, order.qty, 'trade', order.user_id, note)
         else:
-            if base.balance < order.qty: raise LedgerError('Insufficient virtual funds')
+            if base.balance - pending_main_reservation(db, order.user_id, asset) < order.qty:
+                raise LedgerError('Insufficient virtual funds after pending requests')
             transfer(db, base, base_treasury, order.qty, 'trade', order.user_id, note)
             transfer(db, quote_treasury, quote, cost, 'trade', order.user_id, note)
         transfer(db, quote, quote_treasury, fee, 'fee', order.user_id, note)
@@ -110,7 +125,8 @@ def create_order(db: Session, user_id: int, body, provider: MarketDataProvider):
             accounts = locked_accounts(db, [(user_id,'main',asset),(user_id,'main','USDT')])
             cost, fee = order_cost(body.qty, body.price)
             source = accounts[user_id,'main','USDT' if body.side == 'buy' else asset]
-            if source.balance < (cost+fee if body.side == 'buy' else body.qty):
+            source_currency = 'USDT' if body.side == 'buy' else asset
+            if source.balance - pending_main_reservation(db, user_id, source_currency) < (cost+fee if body.side == 'buy' else body.qty):
                 raise LedgerError('Insufficient virtual funds')
         return order
 
@@ -126,8 +142,7 @@ def execute_swap(db: Session, user_id: int, body, provider: MarketDataProvider):
         lock_user(db, user_id)
         accounts = locked_accounts(db, [(user_id,'main',body.from_currency)])
         source = accounts[user_id,'main',body.from_currency]
-        pending = db.scalar(select(func.coalesce(func.sum(Swap.from_amount), 0)).where(
-            Swap.user_id == user_id, Swap.from_currency == body.from_currency, Swap.status == 'pending'))
+        pending = pending_main_reservation(db, user_id, body.from_currency)
         if source.balance - pending < body.amount: raise LedgerError('Insufficient virtual funds after pending swaps')
         swap = Swap(user_id=user_id,from_currency=body.from_currency,to_currency=body.to_currency,
                     from_amount=body.amount,to_amount=output,rate=rounded(rate),fee=fee,status='pending')
@@ -144,8 +159,7 @@ def open_stake(db: Session, user_id: int, body):
         if body.amount < plan.min_amount: raise LedgerError('Amount is below plan minimum')
         if plan.term_days <= 0: raise LedgerError('Invalid plan term')
         accounts = locked_accounts(db,[(user_id,'main',plan.currency)])
-        pending = db.scalar(select(func.coalesce(func.sum(StakePosition.amount), 0)).where(
-            StakePosition.user_id == user_id, StakePosition.status == 'pending', StakePosition.plan_id == plan.id))
+        pending = pending_main_reservation(db, user_id, plan.currency)
         if accounts[user_id,'main',plan.currency].balance - pending < body.amount:
             raise LedgerError('Insufficient virtual funds after pending CDT requests')
         position = StakePosition(user_id=user_id,plan_id=plan.id,amount=body.amount,yield_accrued=Decimal('0'),
@@ -174,9 +188,7 @@ def request_withdrawal(db: Session, user_id: int, body):
         else:
             network, destination = body.network, body.destination_address
         account = db.scalar(select(Account).where(Account.user_id == user_id, Account.type == 'main', Account.currency == body.currency).with_for_update())
-        pending = db.scalar(select(func.coalesce(func.sum(PaymentRequest.amount_requested), 0)).where(
-            PaymentRequest.user_id == user_id, PaymentRequest.currency == body.currency,
-            PaymentRequest.method == 'simulated-withdrawal', PaymentRequest.status == 'pending'))
+        pending = pending_main_reservation(db, user_id, body.currency)
         if account is None or account.balance - pending < body.amount: raise LedgerError('Insufficient virtual funds after pending withdrawals')
         payment = PaymentRequest(user_id=user_id,currency=body.currency,network=network,
             amount_requested=body.amount,method='simulated-withdrawal',status='pending',

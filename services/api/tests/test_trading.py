@@ -97,6 +97,23 @@ def test_swap_price_fee_and_ledger(client,db,funded):
     assert len(client.get('/api/swaps').json())==1
     assert_balanced(db)
 
+def test_pending_requests_share_one_currency_reservation(client,db,funded):
+    user,_,_=funded
+    first=client.post('/api/swaps',json={'from_currency':'USDT','to_currency':'ETH','amount':'600'})
+    assert first.status_code==201,first.text
+    stake_plan=plan(db)
+    blocked_stake=client.post('/api/stake/positions',json={'plan_id':stake_plan.id,'amount':'500'})
+    assert blocked_stake.status_code==422
+    blocked_withdrawal=client.post('/api/payments/withdrawal-request',json={
+        'currency':'USDT','amount':'500','network':'TRC20','destination_address':'TTestOnlyAddress123456789',
+    })
+    assert blocked_withdrawal.status_code==422
+    allowed=client.post('/api/stake/positions',json={'plan_id':stake_plan.id,'amount':'300'})
+    assert allowed.status_code==201,allowed.text
+    blocked_swap=client.post('/api/swaps',json={'from_currency':'USDT','to_currency':'BTC','amount':'101'})
+    assert blocked_swap.status_code==422
+    assert balance(db,user,'USDT')==1000
+
 @pytest.mark.parametrize('source,target',[('USDT','USDC'),('USDC','USDT')])
 def test_stablecoin_swaps_are_allowed(client,db,funded,source,target):
     user,_,_=funded
@@ -215,7 +232,7 @@ def test_concurrent_market_orders_cannot_overspend(db,engine,funded,fake_provide
     assert balance(db,user,'USDT')==Decimal('299.3')
     assert_balanced(db)
 
-def test_pending_stake_does_not_mutate_ledger_or_block_existing_order(client,db,engine,funded,fake_provider):
+def test_pending_stake_protects_balance_from_existing_limit_order(client,db,engine,funded,fake_provider):
     user,_,_=funded
     r=client.post('/api/orders',json={'pair':'BTCUSDT','side':'buy','qty':'7','type':'limit','price':'100'})
     assert r.status_code==201
@@ -223,9 +240,9 @@ def test_pending_stake_does_not_mutate_ledger_or_block_existing_order(client,db,
     before=db.scalar(select(func.count(Transaction.id)))
     process_open_orders(sessionmaker(engine),fake_provider)
     db.expire_all()
-    assert db.get(Order,r.json()['id']).status=='filled'
-    assert db.scalar(select(func.count(Transaction.id)))>before
-    assert balance(db,user,'BTC')==1007
+    assert db.get(Order,r.json()['id']).status=='open'
+    assert db.scalar(select(func.count(Transaction.id)))==before
+    assert balance(db,user,'BTC')==1000
 
 def test_two_workers_do_not_fill_the_same_limit_twice(client,db,engine,funded,fake_provider):
     user,_,_=funded

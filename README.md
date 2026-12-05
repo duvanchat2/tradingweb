@@ -82,6 +82,8 @@ scripts/             smoke de autenticación con curl
 
 Variables documentadas en `infra/.env.example`. Para ejecutar la API fuera de Compose: Python 3.12, instalar `services/api/requirements.txt`, configurar `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET` y `SEED_PASSWORD`, y ejecutar desde `services/api`: `alembic upgrade head`, `python -m app.seed`, `uvicorn app.main:app`. Compose fija JWT HS256 y modo demo; TTLs, dominio y puertos se pueden configurar en `.env`.
 
+Los números de cuenta bancaria nuevos se cifran con `FIELD_ENCRYPTION_KEY` cuando está configurada. Para separar los registros antiguos de `JWT_SECRET`, haz una copia de seguridad, configura una clave aleatoria independiente de al menos 32 caracteres, reinicia la API y ejecuta `python -m app.migrate_field_crypto` desde `services/api` o el contenedor API. El comando recifra los métodos bancarios en una transacción y aborta si no puede descifrar alguno. Comprueba que no queden valores sin prefijo `v2:` antes de rotar `JWT_SECRET`; conserva la clave de campos para poder leerlos. La validación de direcciones de depósito comprueba formato y, donde corresponde, checksum; el administrador debe verificar por separado que controla la dirección antes de activarla.
+
 ## Estado por fases
 
 - [x] Fase 0: especificación conservada en `docs/PLAN.md`.
