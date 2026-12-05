@@ -13,6 +13,15 @@ def test_office_code_rotates_daily_and_assigns_registration(client,db):
     assert response.status_code==201,response.text
     assert db.get(User,response.json()['id']).office_id==office.id
 
+def test_registration_requires_current_office_code(client,db):
+    office=Office(name='Oficina Norte',token_secret='d'*64);db.add(office);db.commit()
+    body={'email':'new-office-client@example.com','password':'A-secure-password-123!','full_name':'Office Client'}
+    assert client.post('/api/auth/register',json=body).status_code==422
+    expired=current_registration_code(office,date(2020,1,1))
+    assert client.post('/api/auth/register',json={**body,'registration_code':expired}).status_code==422
+    current=current_registration_code(office)
+    assert client.post('/api/auth/register',json={**body,'registration_code':current}).status_code==201
+
 def test_client_uploads_four_images_and_submits_for_admin_review(client,db,funded):
     user,_,owner=funded;app.dependency_overrides[current_user]=lambda:user
     for kind in ('id_front','id_back','proof_address','selfie'):

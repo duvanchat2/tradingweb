@@ -7,6 +7,12 @@ import pytest
 def credentials():
     return {'email':'new@example.com','password':secrets.token_urlsafe(20)}
 
+@pytest.fixture
+def registration_code(db):
+    office=Office(name='Registration Test Office',token_secret='e'*64)
+    db.add(office);db.commit()
+    return current_registration_code(office)
+
 def test_registration_login_rotation_logout(client,db):
     body = credentials()
     office=Office(name='Bogotá',token_secret='a'*64);db.add(office);db.commit()
@@ -19,7 +25,7 @@ def test_registration_login_rotation_logout(client,db):
     assert response.json()['country'] == 'CO'
     assert response.json()['phone'] == '+573001112233'
     assert response.json()['registration_code'] == office_code
-    assert client.post('/api/auth/register',json={**body,'full_name':'Demo'}).status_code == 409
+    assert client.post('/api/auth/register',json={**body,'full_name':'Demo','registration_code':office_code}).status_code == 409
     assert client.post('/api/auth/login',json={**body,'password':secrets.token_urlsafe(24)}).status_code == 401
     response = client.post('/api/auth/login',json=body)
     assert response.status_code == 200
@@ -34,17 +40,17 @@ def test_registration_login_rotation_logout(client,db):
     assert client.get('/api/auth/me',headers=headers).status_code == 401
     assert client.post('/api/auth/refresh',json={'refresh_token':rotated.json()['refresh_token']}).status_code == 401
 
-def test_refresh_replay_revokes_session(client):
+def test_refresh_replay_revokes_session(client,registration_code):
     body = credentials()
-    client.post('/api/auth/register',json={**body,'full_name':'Demo'})
+    client.post('/api/auth/register',json={**body,'full_name':'Demo','registration_code':registration_code})
     pair = client.post('/api/auth/login',json=body).json()
     rotated = client.post('/api/auth/refresh',json={'refresh_token':pair['refresh_token']}).json()
     assert client.post('/api/auth/refresh',json={'refresh_token':pair['refresh_token']}).status_code == 401
     assert client.get('/api/auth/me',headers={'Authorization':'Bearer '+rotated['access_token']}).status_code == 401
 
-def test_settings_sessions_and_password_change(client):
+def test_settings_sessions_and_password_change(client,registration_code):
     body = credentials()
-    assert client.post('/api/auth/register', json={**body, 'full_name':'Settings Test'}).status_code == 201
+    assert client.post('/api/auth/register', json={**body, 'full_name':'Settings Test','registration_code':registration_code}).status_code == 201
     first = client.post('/api/auth/login', json=body, headers={'User-Agent':'Device One'}).json()
     second = client.post('/api/auth/login', json=body, headers={'User-Agent':'Device Two'}).json()
     auth = {'Authorization':'Bearer '+second['access_token']}
@@ -62,14 +68,14 @@ def test_settings_sessions_and_password_change(client):
     assert client.post('/api/auth/login', json=body).status_code == 401
     assert client.post('/api/auth/login', json={**body,'password':new_password}).status_code == 200
 
-def test_demo_guard_and_disabled_user(client,db):
+def test_demo_guard_and_disabled_user(client,db,registration_code):
     assert client.get('/api/meta').json() == {'demo_mode':True,'message':'Entorno de simulación'}
     client.headers.pop('X-Demo-Confirm')
     assert client.get('/api/meta').status_code == 428
     assert client.post('/api/auth/register',json={}).status_code == 428
     client.headers['X-Demo-Confirm'] = 'true'
     body = credentials()
-    user_id = client.post('/api/auth/register',json={**body,'full_name':'Demo'}).json()['id']
+    user_id = client.post('/api/auth/register',json={**body,'full_name':'Demo','registration_code':registration_code}).json()['id']
     user = db.get(User,user_id); user.is_active=False; db.commit()
     assert client.post('/api/auth/login',json=body).status_code == 401
 
