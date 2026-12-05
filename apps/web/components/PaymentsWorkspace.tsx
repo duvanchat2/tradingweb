@@ -51,6 +51,15 @@ export default function PaymentsWorkspace({ csrf, methods, requests }: { csrf: s
         </div>
       </article>
     </section>
+    <section className="card payment-deposit-panel">
+      <h2>↑ Reportar depósito</h2>
+      <p>Si ya enviaste fondos, registra el monto y el método utilizado. Tu oficina revisará la solicitud antes de acreditarla.</p>
+      {methods.length ? <ClientActionForm action="deposit_request" csrf={csrf} label="Enviar solicitud de depósito">
+        <label>Moneda<select name="currency" required>{currencies.map(currency=><option key={currency} value={currency}>{currency}</option>)}</select></label>
+        <label>Monto enviado<input name="amount" type="number" min="0.00000001" step="0.00000001" placeholder="0.00" required/></label>
+        <label>Método utilizado<select name="payment_method_id" defaultValue="" required><option value="" disabled>Selecciona un método vinculado</option>{methods.map(row=><option key={row.id} value={row.id}>{row.label} · {describe(row)}</option>)}</select></label>
+      </ClientActionForm> : <p className="payment-empty">Agrega primero un método de pago para reportar tu depósito.</p>}
+    </section>
     <section className="card payment-history"><h2>↶ Historial de solicitudes</h2>{requests.length?<div className="table-wrap"><table><thead><tr><th>Tipo</th><th>Moneda</th><th>Canal</th><th>Monto</th><th>Estado</th><th>Nota / motivo</th><th>Fecha</th></tr></thead><tbody>{requests.map(row=><tr key={row.id}><td>{String(row.method).includes('withdrawal')?'Retiro':'Depósito'}</td><td>{row.currency}</td><td>{row.payment_method_id?`#${row.payment_method_id}`:'—'}</td><td>{row.amount_requested}</td><td>{row.status}</td><td>{row.staff_note||'—'}</td><td>{row.created_at?new Date(row.created_at).toLocaleString('es-CO'):'—'}</td></tr>)}</tbody></table></div>:<div className="payment-empty"><PanelIcon name="wallet"/><p>Aún no has hecho solicitudes.</p></div>}</section>
   </>;
 }
