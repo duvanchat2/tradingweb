@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, ReactNode, useState } from 'react';
+import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 
@@ -22,7 +22,9 @@ export default function ClientActionForm({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState(false);
+  const noticeRef = useRef<HTMLParagraphElement>(null);
   const router = useRouter();
+  useEffect(() => { if (error && message) noticeRef.current?.focus(); }, [error, message]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -62,6 +64,6 @@ export default function ClientActionForm({
   return <form className={compact ? 'inline-form' : 'form-grid'} onSubmit={submit}>
     {children}
     <button disabled={busy} type="submit">{busy ? 'Procesando…' : label}</button>
-    {message && <p role="status" className={`notice ${error ? 'error' : 'success'}`}>{message}</p>}
+    {message && <p ref={noticeRef} tabIndex={-1} role={error ? 'alert' : 'status'} className={`notice ${error ? 'error' : 'success'}`}>{message}</p>}
   </form>;
 }
