@@ -8,6 +8,7 @@ import CopyAddress from "../../../components/CopyAddress";
 import FundsForm from "../../../components/FundsForm";
 import DepositWalletForm from "../../../components/DepositWalletForm";
 import UserProfile from "../../../components/UserProfile";
+import { demoUserProfile } from "../../../data/demo-user-profile";
 import OfficeRanking from "../../../components/OfficeRanking";
 export const dynamic = "force-dynamic";
 type Row = Record<string, any>;
@@ -239,6 +240,9 @@ export default async function Page({
   const returnTo =
     "/admin/" + segments.join("/") + (query.size ? "?" + query : "");
   const get = (path: string) => adminGet("/api/admin/" + path, returnTo);
+  if (section === "user" && segments.length === 2 && segments[1] === "demo") {
+    return <UserProfile data={demoUserProfile} csrf={csrf} demo />;
+  }
   if (
     section === "user" &&
     segments.length === 2 &&
@@ -682,7 +686,7 @@ export default async function Page({
     const officeNames = new Map<number, string>((offices.items || []).map((office: Row) => [Number(office.id), String(office.name)]));
     content = (
       <>
-        <div className="admin-section-toolbar"><div><strong>{data.total ?? 0} en esta vista</strong><span>Selecciona un nombre o el ojo para abrir su perfil.</span></div><div><Link href="/users">Ver todos</Link><Link className="admin-primary-link" href="/credit">Agregar fondos</Link></div></div>
+        <div className="admin-section-toolbar"><div><strong>{data.total ?? 0} en esta vista</strong><span>Selecciona un nombre o el ojo para abrir su perfil.</span></div><div><Link href="/user/demo">Ver perfil demo</Link><Link href="/users">Ver todos</Link><Link className="admin-primary-link" href="/credit">Agregar fondos</Link></div></div>
         <form className="filters admin-directory-filters" action="/admin/users">
           <label>
             Buscar
