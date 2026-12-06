@@ -8,6 +8,7 @@ import CopyAddress from "../../../components/CopyAddress";
 import FundsForm from "../../../components/FundsForm";
 import DepositWalletForm from "../../../components/DepositWalletForm";
 import UserProfile from "../../../components/UserProfile";
+import OfficeRanking from "../../../components/OfficeRanking";
 export const dynamic = "force-dynamic";
 type Row = Record<string, any>;
 type Search = Record<string, string | undefined>;
@@ -918,12 +919,20 @@ export default async function Page({
         )}
       </>
     );
+  } else if (section === "ranking") {
+    const rankQuery = new URLSearchParams();
+    for (const key of ["from", "to", "office_id"]) if (searchParams[key]) rankQuery.set(key, searchParams[key]!);
+    const [data, me, offices] = await Promise.all([
+      get("ranking?" + rankQuery),
+      adminGet("/api/auth/me", returnTo),
+      get("offices"),
+    ]);
+    content = <OfficeRanking data={data} offices={offices.items} canChooseOffice={me.role === "superworker"} />;
   } else {
     const endpoints: Record<string, string> = {
       cards: "cards",
       "payment-methods": "payment-methods",
       "stake-plans": "stake-plans",
-      ranking: "ranking",
     };
     const data = await get(endpoints[section] + "?" + query);
     const columns: Record<string, [string, string][]> = {
@@ -952,18 +961,11 @@ export default async function Page({
         ["term_days", "Días"],
         ["is_active", "Activo"],
       ],
-      ranking: [
-        ["user_id", "Cliente"],
-        ["full_name", "Nombre"],
-        ["virtual_usdt_balance", "Saldo USDT"],
-      ],
     };
     content = (
       <section className="card">
         <p className="muted">
-          {section === "ranking"
-            ? "Ordenado por saldo USDT del ámbito del equipo."
-            : "Vista de sólo lectura."}
+          Vista de sólo lectura.
         </p>
         <Table rows={data.items} columns={columns[section]} />
         {data.total !== undefined && (
@@ -974,7 +976,7 @@ export default async function Page({
   }
   return (
     <>
-      {section !== "dashboard" && section !== "notifications" && section !== "production" && section !== "deposit-wallets" && <div className={section === "users" ? "page-heading" : "section-hero"}><span className="section-hero-icon"><AdminIcon name={section} size={25}/></span><div><h1>{titles[section]}</h1><p>{descriptions[section] || "Administra esta sección de la plataforma."}</p></div></div>}
+      {section !== "dashboard" && section !== "notifications" && section !== "production" && section !== "deposit-wallets" && section !== "ranking" && <div className={section === "users" ? "page-heading" : "section-hero"}><span className="section-hero-icon"><AdminIcon name={section} size={25}/></span><div><h1>{titles[section]}</h1><p>{descriptions[section] || "Administra esta sección de la plataforma."}</p></div></div>}
       {content}
     </>
   );

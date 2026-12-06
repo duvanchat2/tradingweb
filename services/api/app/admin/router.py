@@ -1,4 +1,4 @@
-from datetime import datetime,timezone,timedelta,time
+from datetime import date,datetime,timezone,timedelta,time
 from zoneinfo import ZoneInfo
 from typing import Annotated,Literal
 import json
@@ -309,11 +309,61 @@ def production(actor:Staff,db:DB,from_:Annotated[datetime|None,Query(alias='from
     return result
 
 @router.get('/ranking')
-def ranking(actor:Staff,db:DB):
-    rows=db.execute(select(User.id,User.full_name,Account.balance).join(Account).where(
-        *scope(actor),User.role=='client',Account.type=='main',Account.currency=='USDT').order_by(Account.balance.desc(),User.id).limit(20)).all()
-    result={'items':[{'user_id':i,'full_name':name,'virtual_usdt_balance':str(balance)} for i,name,balance in rows]}
-    read_audit(db,actor,'ranking');return result
+def ranking(actor:Staff,db:DB,
+            from_:Annotated[date|None,Query(alias='from')]=None,to:date|None=None,
+            office_id:int|None=Query(None,gt=0)):
+    if actor.role!='superworker' and office_id is not None and office_id!=actor.office_id:
+        raise HTTPException(403,'Office outside your scope')
+    selected_office=office_id or actor.office_id
+    if selected_office is None:
+        selected_office=db.scalar(select(Office.id).order_by(Office.id).limit(1))
+    office=db.get(Office,selected_office) if selected_office else None
+    if office is None:raise HTTPException(404,'Office not found')
+    today=datetime.now(ZoneInfo('America/Bogota')).date()
+    start_day=from_ or today.replace(day=1)
+    end_day=to or today
+    if start_day>end_day:raise HTTPException(422,'from must precede to')
+    colombia=ZoneInfo('America/Bogota')
+    start=datetime.combine(start_day,time.min,tzinfo=colombia).astimezone(timezone.utc)
+    end=datetime.combine(end_day+timedelta(days=1),time.min,tzinfo=colombia).astimezone(timezone.utc)
+    staff=db.scalars(select(User).where(User.office_id==office.id,User.role.in_(['staff','superworker'])).order_by(User.full_name,User.id)).all()
+    ids=[member.id for member in staff]
+    def decisions(model):
+        return db.execute(select(model.reviewer_id,model.status,func.count(model.id))
+                          .join(User,User.id==model.user_id)
+                          .where(model.reviewer_id.in_(ids),User.office_id==office.id,
+                                 model.status.in_(['approved','rejected']),
+                                 model.reviewed_at>=start,model.reviewed_at<end)
+                          .group_by(model.reviewer_id,model.status)).all()
+    counts={member.id:{'resources_processed':0,'tickets_closed':0,'approved':0,'rejected':0} for member in staff}
+    for model in (PaymentRequest,Swap,KYCDocument):
+        for reviewer,status,count in decisions(model):
+            counts[reviewer][status]+=count
+            if status=='approved' and model in (PaymentRequest,Swap):
+                counts[reviewer]['resources_processed']+=count
+    ticket_rows=db.execute(select(TicketMessage.sender_id,func.count(func.distinct(TicketMessage.ticket_id)))
+                           .join(Ticket,Ticket.id==TicketMessage.ticket_id)
+                           .join(User,User.id==Ticket.user_id)
+                           .where(TicketMessage.sender_id.in_(ids),User.office_id==office.id,
+                                  Ticket.status.in_(['answered','closed']),
+                                  TicketMessage.created_at>=start,TicketMessage.created_at<end)
+                           .group_by(TicketMessage.sender_id)).all()
+    for sender,count in ticket_rows:counts[sender]['tickets_closed']=count
+    items=[]
+    for member in staff:
+        metrics=counts[member.id]
+        total=metrics['approved']+metrics['rejected']
+        quality=round(metrics['approved']*100/total) if total>=3 else None
+        score=metrics['resources_processed']*3+metrics['tickets_closed']*2+(quality or 0)/100
+        items.append({'staff_id':member.id,'full_name':member.full_name,'email':member.email,
+                      'resources_processed':metrics['resources_processed'],
+                      'tickets_closed':metrics['tickets_closed'],'decisions':total,
+                      'quality_percent':quality,'score':score})
+    items.sort(key=lambda row:(-row['score'],-row['resources_processed'],-row['tickets_closed'],row['full_name']))
+    result={'office':{'id':office.id,'name':office.name},'from':start_day.isoformat(),
+            'to':end_day.isoformat(),'items':items}
+    read_audit(db,actor,'ranking',{'office_id':office.id,'from':result['from'],'to':result['to']})
+    return result
 
 @router.get('/cards')
 def cards(actor:Staff,db:DB):
